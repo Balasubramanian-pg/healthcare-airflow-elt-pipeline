@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  minio:
+    image: minio/minio:latest
+    container_name: healthcare-minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+
+  airflow-webserver:
+    image: apache/airflow:2.8.1-python3.10
+    container_name: healthcare-airflow-webserver
+    restart: always
+    depends_on:
+      - minio
+    environment:
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=False
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./include:/opt/airflow/include
+      - ./hospice-demographics-18-23-dataset.xlsx:/opt/airflow/hospice-demographics-18-23-dataset.xlsx
+      - ./requirements.txt:/opt/airflow/requirements.txt
+    ports:
+      - "8080:8080"
+    command: >
+      bash -c "pip install -r requirements.txt &&
+               airflow db migrate &&
+               airflow users create --username admin --firstname Healthcare --lastname Admin --role Admin --email admin@healthcare.local --password admin &&
+               airflow webserver"
+
+  airflow-scheduler:
+    image: apache/airflow:2.8.1-python3.10
+    container_name: healthcare-airflow-scheduler
+    restart: always
+    depends_on:
+      - airflow-webserver
+    environment:
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./include:/opt/airflow/include
+      - ./hospice-demographics-18-23-dataset.xlsx:/opt/airflow/hospice-demographics-18-23-dataset.xlsx
+      - ./requirements.txt:/opt/airflow/requirements.txt
+    command: >
+      bash -c "pip install -r requirements.txt && airflow scheduler"
+
+  streamlit:
+    image: python:3.10-slim
+    container_name: healthcare-streamlit
+    restart: always
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./streamlit_app:/app/streamlit_app
+      - ./include:/app/include
+      - ./requirements.txt:/app/requirements.txt
+    working_dir: /app
+    command: >
+      bash -c "pip install -r requirements.txt && streamlit run streamlit_app/app.py --server.port 8501 --server.address 0.0.0.0"
+
+volumes:
+  minio_data:

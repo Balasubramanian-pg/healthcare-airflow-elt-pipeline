@@ -1,0 +1,103 @@
+{
+  "accrual_periodicity": "annually",
+  "additional_limitations": "Use of this data is subject to the CalHHS Terms of Use and any copyright and proprietary notices incorporated in or accompanying the individual files.",
+  "citation": "HCAI Patient Discharge Data (PDD)",
+  "contact_email": "dataandreports@hcai.ca.gov",
+  "data_collection_tool": "https://hcai.ca.gov/data-and-reports/submit-data/patient-data/",
+  "data_license": "Terms of Use",
+  "de_identification_method": "",
+  "description": "The dataset contains counts of inpatient visits leading to a discharge to hospice care. Inpatient visits included in the counts consist of individuals aged 18 or over with a discharge disposition leading to home or facility hospice care. The total counts per each individual year can be viewed based on different patient characteristics, including patient age groups, individual counties of residence, primary payer type, diagnosis category, and patient sex/race/ethnicity. The disease categories include circulatory conditions, diabetes, malignant/benign neoplasms, malnutrition, neurodegenerative disease, renal failure or other kidney diagnoses, respiratory conditions and circulatory conditions. The categories represent common groupings of diagnoses seen in other studies related to hospice care and were created by grouping together relevant medical MSDRG codes in the HCAI inpatient data.  ",
+  "geo_coverage": "Statewide, County",
+  "geographic_granularity": "location point",
+  "keywords": [
+    "department of health care access and information",
+    "hcai",
+    "hospice",
+    "inpatient discharges"
+  ],
+  "limitations": "Limitations",
+  "name": "hospice-utilization-patient-demographics",
+  "program_web_page": "https://hcai.ca.gov/visualizations/",
+  "related_resources": "",
+  "resources": [
+    {
+      "format": "XLSX",
+      "hash": "3b1c4bc4a6c3a688e4e2b0fc5c4eb538",
+      "name": "hospice-demographics-18-23-dataset",
+      "path": "hospice-demographics-18-23-dataset.xlsx",
+      "schema": {
+        "fields": [
+          {
+            "name": "Hospice_Type",
+            "type": "string"
+          },
+          {
+            "name": "Demographics",
+            "type": "string"
+          },
+          {
+            "name": "SubGroup",
+            "type": "string"
+          },
+          {
+            "name": "Year",
+            "type": "string"
+          },
+          {
+            "name": "COUNT",
+            "type": "string"
+          }
+        ]
+      },
+      "sources": [
+        {
+          "path": "https://data.chhs.ca.gov/dataset/b6d71a43-e8eb-4347-97f5-11d4be4586fb/resource/e63c97c4-80d3-4908-9374-11ec9f4fff38/download/hospice_demographics_data_18-23.xlsx",
+          "title": "Hospice_Demographics_18-23_Dataset"
+        }
+      ],
+      "title": "Hospice_Demographics_18-23_Dataset"
+    },
+    {
+      "format": "XLSX",
+      "hash": "13420243f955f9cb9dd8ee2af78ab0e6",
+      "name": "data-dictionary-hospice-utilization-patient-demographics",
+      "path": "data-dictionary-hospice-utilization-patient-demographics.xlsx",
+      "schema": {
+        "fields": [
+          {
+            "name": "Field Title",
+            "type": "string"
+          },
+          {
+            "name": "Field Name",
+            "type": "string"
+          },
+          {
+            "name": "Data Type",
+            "type": "string"
+          },
+          {
+            "name": "Description",
+            "type": "string"
+          }
+        ]
+      },
+      "sources": [
+        {
+          "path": "https://data.chhs.ca.gov/dataset/b6d71a43-e8eb-4347-97f5-11d4be4586fb/resource/feece040-63ff-47ad-aaa7-2e196204ef2e/download/data-dictionary-hospice-demographics-18-23.xlsx",
+          "title": "Data Dictionary: Hospice Utilization - Patient Demographics"
+        }
+      ],
+      "title": "Data Dictionary: Hospice Utilization - Patient Demographics"
+    }
+  ],
+  "secondary_sources": "https://hcai.ca.gov/visualizations/",
+  "sources": [
+    {
+      "name": "Department of Health Care Access and Information, Healthcare Analytics Branch",
+      "web": "https://hcai.ca.gov/data-and-reports/healthcare-utilization/"
+    }
+  ],
+  "temporal_coverage": "Updated on an annual basis.",
+  "title": "Hospice Utilization - Patient Demographics"
+}
