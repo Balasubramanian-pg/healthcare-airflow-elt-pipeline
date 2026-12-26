@@ -1,76 +1,161 @@
-version: '3.8'
+# =============================================================================
+# Healthcare ELT Platform v2.0.0 - Docker Compose Stack
+# Services:
+#   - postgres          : Airflow metadata database (LocalExecutor)
+#   - minio             : S3-compatible Bronze lakehouse object store
+#   - airflow-init      : One-shot DB migration + admin bootstrap
+#   - airflow-webserver : Airflow UI & REST API (:8080)
+#   - airflow-scheduler : Airflow DAG scheduler
+#   - api               : FastAPI read-only serving layer for Vercel (:8000)
+# =============================================================================
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    target: airflow
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEBSERVER_SECRET_KEY:?Set AIRFLOW_WEBSERVER_SECRET_KEY in .env}
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-airflow}
+    HEALTHCARE_RAW_DIR: /app/data/raw/hcai
+    HEALTHCARE_BRONZE_DIR: /app/data/bronze
+    HEALTHCARE_WAREHOUSE_PATH: /app/data/warehouse/healthcare.duckdb
+    HEALTHCARE_SNAPSHOT_PATH: /app/data/snapshots/healthcare_serving.duckdb
+    HEALTHCARE_EXPORT_DIR: /app/data/exports/v1
+    ALLOW_MOCK_FALLBACK: ${ALLOW_MOCK_FALLBACK:-false}
+    FDA_API_KEY: ${FDA_API_KEY:-}
+    MINIO_ENABLED: ${MINIO_ENABLED:-true}
+    MINIO_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
+    MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in .env}
+    MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in .env}
+    MINIO_BUCKET: ${MINIO_BUCKET:-healthcare-lake}
+    MINIO_SECURE: ${MINIO_SECURE:-false}
+  volumes:
+    - lake_data:/app/data/bronze
+    - warehouse_data:/app/data/warehouse
+    - snapshot_data:/app/data/snapshots
+    - export_data:/app/data/exports
+    - airflow_logs:/opt/airflow/logs
 
 services:
+  postgres:
+    image: postgres:16.4-alpine
+    container_name: healthcare-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-airflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-airflow}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-airflow} -d ${POSTGRES_DB:-airflow}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   minio:
-    image: minio/minio:latest
+    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
     container_name: healthcare-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in .env}
     ports:
       - "9000:9000"
       - "9001:9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    command: server /data --console-address ":9001"
     volumes:
       - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  airflow-init:
+    <<: *airflow-common
+    container_name: healthcare-airflow-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    user: "0:0"
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /app/data/bronze /app/data/warehouse /app/data/snapshots /app/data/exports/v1 /opt/airflow/logs
+        chown -R "${AIRFLOW_UID:-50000}:0" /app/data /opt/airflow/logs
+        su -s /bin/bash airflow -c "airflow db migrate && airflow users create --username '${AIRFLOW_ADMIN_USER:-admin}' --firstname Healthcare --lastname Admin --role Admin --email '${AIRFLOW_ADMIN_EMAIL:-admin@example.com}' --password '${AIRFLOW_ADMIN_PASSWORD:?Set AIRFLOW_ADMIN_PASSWORD in .env}' || true"
+    restart: "no"
 
   airflow-webserver:
-    image: apache/airflow:2.8.1-python3.10
+    <<: *airflow-common
     container_name: healthcare-airflow-webserver
-    restart: always
-    depends_on:
-      - minio
-    environment:
-      - AIRFLOW__CORE__LOAD_EXAMPLES=False
-      - AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=False
-      - MINIO_ENDPOINT=minio:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin
-    volumes:
-      - ./dags:/opt/airflow/dags
-      - ./include:/opt/airflow/include
-      - ./hospice-demographics-18-23-dataset.xlsx:/opt/airflow/hospice-demographics-18-23-dataset.xlsx
-      - ./requirements.txt:/opt/airflow/requirements.txt
+    restart: unless-stopped
+    command: webserver
     ports:
       - "8080:8080"
-    command: >
-      bash -c "pip install -r requirements.txt &&
-               airflow db migrate &&
-               airflow users create --username admin --firstname Healthcare --lastname Admin --role Admin --email admin@healthcare.local --password admin &&
-               airflow webserver"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
 
   airflow-scheduler:
-    image: apache/airflow:2.8.1-python3.10
+    <<: *airflow-common
     container_name: healthcare-airflow-scheduler
-    restart: always
+    restart: unless-stopped
+    command: scheduler
     depends_on:
-      - airflow-webserver
-    environment:
-      - AIRFLOW__CORE__LOAD_EXAMPLES=False
-      - MINIO_ENDPOINT=minio:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin
-    volumes:
-      - ./dags:/opt/airflow/dags
-      - ./include:/opt/airflow/include
-      - ./hospice-demographics-18-23-dataset.xlsx:/opt/airflow/hospice-demographics-18-23-dataset.xlsx
-      - ./requirements.txt:/opt/airflow/requirements.txt
-    command: >
-      bash -c "pip install -r requirements.txt && airflow scheduler"
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
 
-  streamlit:
-    image: python:3.10-slim
-    container_name: healthcare-streamlit
-    restart: always
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: api
+    container_name: healthcare-api
+    restart: unless-stopped
+    environment:
+      HEALTHCARE_ENV: ${HEALTHCARE_ENV:-production}
+      HEALTHCARE_LOG_LEVEL: ${HEALTHCARE_LOG_LEVEL:-INFO}
+      HEALTHCARE_LOG_FORMAT: json
+      HEALTHCARE_SNAPSHOT_PATH: /app/data/snapshots/healthcare_serving.duckdb
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      CORS_ORIGIN_REGEX: ${CORS_ORIGIN_REGEX:-^https://.*\.vercel\.app$}
+      API_KEY: ${API_KEY:-}
     ports:
-      - "8501:8501"
+      - "${API_PORT:-8000}:8000"
     volumes:
-      - ./streamlit_app:/app/streamlit_app
-      - ./include:/app/include
-      - ./requirements.txt:/app/requirements.txt
-    working_dir: /app
-    command: >
-      bash -c "pip install -r requirements.txt && streamlit run streamlit_app/app.py --server.port 8501 --server.address 0.0.0.0"
+      - snapshot_data:/app/data/snapshots:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
 volumes:
+  postgres_data:
   minio_data:
+  lake_data:
+  warehouse_data:
+  snapshot_data:
+  export_data:
+  airflow_logs:
