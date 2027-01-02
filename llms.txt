@@ -1,0 +1,22 @@
+# Healthcare ELT Analytics Platform (v2.0.0)
+
+> A production-structured, multi-source US healthcare medallion ELT pipeline (Bronze -> Silver -> Gold) with Apache Airflow 2.10, DuckDB, MinIO/S3 Parquet storage, blocking SQL data quality gates, and a read-only FastAPI REST serving layer for Vercel frontends.
+
+## Canonical Links
+- [Repository Home](https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline)
+- [README Index](https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline/blob/main/README.md)
+
+## Major Sections
+- [docs (4 guides)](https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline/tree/main/docs)
+
+## Complete Guide Index
+
+### [docs](https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline/tree/main/docs)
+
+- [ADR 0001: Immutable DuckDB Snapshot Serving + FastAPI (Replacing Streamlit)](https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline/blob/main/docs/adr/0001-duckdb-snapshot-serving.md)
+- [REST API Contract (`v1`)](https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline/blob/main/docs/api-contract.md)
+- [Architecture Guide](https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline/blob/main/docs/architecture.md)
+- [Forensic Audit Report: `v1.x` → `v2.0.0`](https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline/blob/main/docs/audit-report.md)
+
+## Citation
+Balasubramanian PG. Healthcare ELT Analytics Platform (v2.0.0). GitHub. https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline

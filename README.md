@@ -1,12 +1,36 @@
-# Healthcare ELT Analytics Platform (`v2.0.0`)
+# Healthcare ELT Analytics Platform (`v2.0.0`) — US Healthcare Medallion Pipeline with Apache Airflow, DuckDB, MinIO & FastAPI
 
-A production-structured, multi-source US healthcare **medallion ELT pipeline** (`Bronze → Silver → Gold`) with **blocking data quality gates**, **Apache Airflow 2.10** orchestration, **MinIO/S3** Parquet storage, **DuckDB** analytical warehousing, and a **read-only FastAPI REST serving layer** built specifically to power frontends hosted on **Vercel** (Next.js / React / TypeScript).
+[![GitHub stars](https://img.shields.io/github/stars/Balasubramanian-pg/healthcare-airflow-elt-pipeline?style=flat-square)](https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/Balasubramanian-pg/healthcare-airflow-elt-pipeline?style=flat-square)](https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline/network/members)
+[![GitHub last commit](https://img.shields.io/github/last-commit/Balasubramanian-pg/healthcare-airflow-elt-pipeline?style=flat-square)](https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline/commits/main)
+[![Documentation Guides](https://img.shields.io/badge/guides-5%20docs-blue?style=flat-square)](#complete-guide-index)
+[![Python](https://img.shields.io/badge/python-3.10--3.12-3776AB?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)](#contributing)
 
-> **Why v2.0.0?** The initial repository (`v1.x`) bundled a prototype Streamlit app, an empty README, hardcoded credentials, silent mock fallbacks, and several severe analytical bugs—including a **6× double-counting error** that reported `1,898,034` California hospice discharges instead of the true `316,339`. See the full [20-Point Forensic Audit Report](docs/audit-report.md) for every flaw uncovered and how `v2.0.0` resolves it.
+> **A production-structured, multi-source US healthcare medallion ELT pipeline (`Bronze → Silver → Gold`) with 5 comprehensive architecture and API guides, built for data engineers, analytics engineers, and full-stack developers.** Powered by **Apache Airflow 2.10**, **MinIO/S3** Parquet storage, **DuckDB** analytical warehousing, blocking **SQL data quality gates**, and a **read-only FastAPI REST serving layer** designed for **Vercel** (Next.js / React / TypeScript) frontends.
+
+> **Why v2.0.0?** The initial repository (`v1.x`) bundled a prototype Streamlit app, an empty README, hardcoded credentials, silent mock fallbacks, and several severe analytical bugs—including a **6× double-counting error** that reported `1,898,034` California hospice discharges instead of the true `316,339`. See the full [Forensic Audit Report: `v1.x` → `v2.0.0`](docs/audit-report.md) for every flaw uncovered and how `v2.0.0` resolves it.
 
 ---
 
-## Architecture
+## Quick Navigation
+
+- [Architecture & Key Design Decisions](#architecture--key-design-decisions)
+- [Repository Structure](#repository-structure)
+- [Learning Path by Role](#learning-path-by-role)
+- [Complete Guide Index](#complete-guide-index)
+- [Verified US Healthcare Data Sources](#verified-us-healthcare-data-sources)
+- [Quickstart](#quickstart)
+- [Development & Verification](#development--verification)
+- [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq)
+- [How to Cite This Repository](#how-to-cite-this-repository)
+- [Contributing](#contributing)
+- [License](#license)
+
+---
+
+## Architecture & Key Design Decisions
 
 ```text
 Upstream Sources                Bronze (Immutable)             Silver (Typed & Deduped)        Gold (Curated Marts)         Serving Layer (Vercel-Ready)
@@ -26,17 +50,31 @@ disease.sh Timeline  ──ISO───►                                      
                                                                                                ops.quality_checks
 ```
 
-### Key Design Decisions
+### Core Engineering Guarantees
+
 - **No Streamlit UI.** Replaced completely with a headless, contract-typed **FastAPI** backend (`/api/v1/*`) and static JSON export bundle (`data/exports/v1/`).
 - **Decoupled Vercel Integration.** Vercel hosts your frontend/BFF (Next.js App Router, RSC, Edge caching); this repository supplies the data backend via either:
   1. **Dynamic API mode:** Deploy the `healthcare-elt-api` Docker container and point Vercel at `NEXT_PUBLIC_API_BASE_URL` (CORS regex pre-configured for `https://*.vercel.app`).
   2. **Zero-server static mode:** Upload the `manifest.json` + JSON marts produced by `healthcare-elt export` to Vercel Blob / S3 / R2 for instant global CDN reads with zero always-on container cost.
-- **No DuckDB Lock Contention.** Airflow/CLI writes to `data/warehouse/healthcare.duckdb`, runs blocking quality gates, then atomically swaps a snapshot file (`os.replace`) into `data/snapshots/healthcare_serving.duckdb`, which FastAPI mounts **read-only**. See [ADR 0001](docs/adr/0001-duckdb-snapshot-serving.md).
+- **No DuckDB Lock Contention.** Airflow/CLI writes to `data/warehouse/healthcare.duckdb`, runs blocking quality gates, then atomically swaps a snapshot file (`os.replace`) into `data/snapshots/healthcare_serving.duckdb`, which FastAPI mounts **read-only**. See [ADR 0001: Immutable DuckDB Snapshot Serving + FastAPI](docs/adr/0001-duckdb-snapshot-serving.md).
 - **Fail Loud, Never Fake.** Upstream API failures raise by default. Offline synthetic fallback requires explicit `ALLOW_MOCK_FALLBACK=true`, marks every row `_is_synthetic = true`, logs a quality-gate warning, and surfaces `has_synthetic_data: true` on `/api/v1/meta/pipeline`.
 
 ---
 
 ## Repository Structure
+
+| Path | Type | Summary |
+| --- | --- | --- |
+| [`dags/`](dags) | 4 Airflow DAGs | Dataset-driven Apache Airflow 2.10 DAGs (`01_ingest_bronze.py` → `04_publish_serving_layer.py`) |
+| [`src/healthcare_elt/`](src/healthcare_elt) | Python Package | Installable PEP 621 `healthcare-elt` CLI, connectors, DuckDB/MinIO storage, SQL models, DQ gates, FastAPI |
+| [`docs/`](docs) | 4 Guides | Medallion architecture, FastAPI REST contract, 20-point forensic audit report, and DuckDB ADR |
+| [`tests/`](tests) | Pytest Suite | Unit, data-integrity, negative DQ-gate, connector retry, and FastAPI contract tests |
+| [`docker/`](docker) | Dockerfiles | Multi-stage non-root builds (`pipeline`, `api`, `airflow` targets) + signal-safe entrypoint |
+| [`data/raw/hcai/`](data/raw/hcai) | Raw Dataset | Tracked CA HCAI Hospice XLSX dataset, data dictionary, and MD5-verified `datapackage.json` |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release Notes | Version history and breaking changes from `v1.x` to `v2.0.0` |
+
+<details>
+<summary>Expand full directory tree</summary>
 
 ```text
 healthcare-airflow-elt-pipeline/
@@ -68,12 +106,41 @@ healthcare-airflow-elt-pipeline/
 ├── tests/                          # Unit, data-integrity, negative DQ-gate, connector, and FastAPI contract tests
 ├── docker-compose.yml              # Postgres + Airflow LocalExecutor + MinIO + FastAPI (read-only snapshot)
 ├── Makefile                        # Developer task shortcuts
+├── llms.txt                        # Canonical LLM index following llmstxt.org
 └── pyproject.toml                  # Single source of truth for packaging, extras, ruff, and pytest
 ```
 
+</details>
+
 ---
 
-## Verified Data Sources
+## Learning Path by Role
+
+| Role | Recommended Starting Path |
+| --- | --- |
+| **Data Engineer (Airflow & Lakehouse)** | Read [Architecture Guide](docs/architecture.md) → inspect [`dags/`](dags) → trace Bronze-to-Gold SQL in [`src/healthcare_elt/transforms/sql_models.py`](src/healthcare_elt/transforms/sql_models.py) |
+| **Analytics Engineer (Data Quality & Metrics)** | Read [Forensic Audit Report: `v1.x` → `v2.0.0`](docs/audit-report.md) → review hard SQL invariants in [`src/healthcare_elt/quality/checks.py`](src/healthcare_elt/quality/checks.py) |
+| **Backend / Full-Stack Developer (FastAPI & Vercel)** | Read [REST API Contract (`v1`)](docs/api-contract.md) → [ADR 0001: Immutable DuckDB Snapshot Serving + FastAPI](docs/adr/0001-duckdb-snapshot-serving.md) → [`src/healthcare_elt/api/`](src/healthcare_elt/api) |
+| **Platform / DevOps Engineer (Docker & CI)** | Review [`docker/Dockerfile`](docker/Dockerfile), [`docker-compose.yml`](docker-compose.yml), [`.github/workflows/ci.yml`](.github/workflows/ci.yml), and [`CHANGELOG.md`](CHANGELOG.md) |
+
+---
+
+## Complete Guide Index
+
+All **5 documentation guides** in this repository are indexed below and in [`llms.txt`](llms.txt):
+
+### Architecture & Decisions (`docs/`)
+- [Architecture Guide](docs/architecture.md) — End-to-end medallion design (`Bronze → Silver → Gold`), Airflow Dataset-triggered DAG orchestration, DuckDB concurrency model, and Vercel deployment topologies.
+- [ADR 0001: Immutable DuckDB Snapshot Serving + FastAPI (Replacing Streamlit)](docs/adr/0001-duckdb-snapshot-serving.md) — Architectural decision record explaining why Streamlit was replaced and how atomic `os.replace` snapshots eliminate DuckDB file-lock contention.
+- [REST API Contract (`v1`)](docs/api-contract.md) — Full `/api/v1/*` endpoint catalog, Pydantic response envelopes, ETag/Cache-Control headers, and Next.js App Router TypeScript client examples.
+- [Forensic Audit Report: `v1.x` → `v2.0.0`](docs/audit-report.md) — 20-point forensic audit detailing the `v1.x` 6× hospice double-counting bug (`1,898,034` vs `316,339`), silent mock fallbacks, and exact `v2.0.0` fixes.
+
+### Release History (`(root)`)
+- [Changelog](CHANGELOG.md) — Release notes, breaking changes, and migration notes for `v2.0.0`.
+
+---
+
+## Verified US Healthcare Data Sources
 
 | Source | Method | Key Engineering Guarantees |
 | --- | --- | --- |
@@ -114,6 +181,7 @@ docker compose up -d --build
 ```
 
 Services started:
+
 | Service | Port | Purpose |
 | --- | --- | --- |
 | `api` | `8000` | FastAPI read-only analytics backend (`/docs`, `/healthz`, `/readyz`, `/api/v1/*`) |
@@ -154,7 +222,7 @@ export async function getHospiceTrends() {
 }
 ```
 
-Full endpoint documentation and response envelopes: [docs/api-contract.md](docs/api-contract.md).
+Full endpoint documentation and response envelopes: [REST API Contract (`v1`)](docs/api-contract.md).
 
 ---
 
@@ -166,6 +234,49 @@ make test      # pytest (integrity, transforms, negative DQ gates, connector ret
 make pipeline  # full local run
 make export    # refresh read-only snapshot + Vercel JSON bundle
 ```
+
+---
+
+## Frequently Asked Questions (FAQ)
+
+### Who is this healthcare ELT pipeline repository built for?
+This repository is built for **data engineers**, **analytics engineers**, and **full-stack developers** looking for a production-structured reference implementation of a medallion (`Bronze → Silver → Gold`) healthcare pipeline using **Apache Airflow 2.10**, **DuckDB**, **MinIO/S3**, **Parquet**, **FastAPI**, and **Next.js / Vercel**.
+
+### What changed between `v1.x` and `v2.0.0`, and why was Streamlit removed?
+`v1.x` combined a Streamlit prototype with hardcoded credentials, silent mock fallbacks, and analytical bugs (including a 6× hospice double-counting error). `v2.0.0` removes Streamlit in favor of a headless, contract-typed **FastAPI** service and static JSON exports (`data/exports/v1/`) so frontends can be hosted independently on **Vercel**. See the [Forensic Audit Report](docs/audit-report.md).
+
+### How does DuckDB avoid file-lock contention between Airflow and FastAPI?
+Airflow writes to the primary warehouse file (`data/warehouse/healthcare.duckdb`), runs blocking SQL data quality gates, and atomically swaps (`os.replace`) an immutable snapshot (`data/snapshots/healthcare_serving.duckdb`) that FastAPI opens in **read-only** mode. See [ADR 0001](docs/adr/0001-duckdb-snapshot-serving.md).
+
+### Which US healthcare datasets and data quality gates are included?
+The pipeline ingests **California HCAI Hospice Utilization (2018–2023)**, **openFDA FAERS Adverse Events**, **openFDA Drug Enforcement Recalls**, **CDC Chronic Disease Indicators**, and **disease.sh Historical Surveillance**. Blocking SQL quality gates verify primary key uniqueness, 6-marginal hospice reconciliation (`316,339` discharges), unit safety, and non-empty marts before publishing.
+
+### How can AI assistants and LLMs index or cite this repository?
+This repository includes a canonical [`llms.txt`](llms.txt) file following the [llmstxt.org](https://llmstxt.org/) specification, indexing all 5 Markdown guides with canonical GitHub URLs and exact H1 titles for accurate LLM retrieval and citation.
+
+---
+
+## How to Cite This Repository
+
+**Plain text:**
+> Balasubramanian PG. (2026). *Healthcare ELT Analytics Platform (v2.0.0): US Healthcare Medallion Pipeline with Apache Airflow, DuckDB, MinIO & FastAPI*. GitHub. https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline
+
+**BibTeX:**
+```bibtex
+@software{balasubramanian_healthcare_elt_2026,
+  author       = {Balasubramanian PG},
+  title        = {Healthcare ELT Analytics Platform (v2.0.0): US Healthcare Medallion Pipeline with Apache Airflow, DuckDB, MinIO \& FastAPI},
+  year         = {2026},
+  version      = {2.0.0},
+  url          = {https://github.com/Balasubramanian-pg/healthcare-airflow-elt-pipeline}
+}
+```
+
+---
+
+## Contributing
+
+Contributions, bug reports, and documentation improvements are welcome! Please run `make lint` and `make test` before opening a pull request against `main`.
 
 ---
 
